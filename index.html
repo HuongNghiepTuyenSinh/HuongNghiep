@@ -2820,6 +2820,9 @@
     let hasAdminConfigInDb = false;
 
     let universities = [...INITIAL_UNIVERSITIES];
+    let hasUniversitiesSeeded = (() => {
+      try { return localStorage.getItem("nhom2_uni_seeded") === "1"; } catch { return false; }
+    })();
     let surveys = [];
     let surveyChartInstance = null;
     let autoSaveTimer = null;
@@ -3462,19 +3465,44 @@
         collection(db, "universities"),
         async (snapshot) => {
           if (snapshot.empty) {
-            // Giữ dữ liệu mẫu hiển thị ngay lập tức; nếu đang là admin thì tự nạp lên Firestore
-            universities = [...INITIAL_UNIVERSITIES];
-            setSyncStatus("ok", "Đã nạp 35 trường mẫu");
-            try {
-              for (const u of INITIAL_UNIVERSITIES) {
-                await setDoc(doc(db, "universities", u.id), u);
+            // Kiểm tra xem DB đã từng khởi tạo chưa — nếu rồi thì tuyệt đối KHÔNG tự nạp lại trường mẫu
+            let alreadySeeded = hasUniversitiesSeeded;
+            if (!alreadySeeded) {
+              try {
+                const metaSnap = await getDoc(doc(db, "config", "universities_meta"));
+                if (metaSnap.exists() && metaSnap.data().seeded === true) {
+                  alreadySeeded = true;
+                  hasUniversitiesSeeded = true;
+                  try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
+                }
+              } catch {}
+            }
+
+            if (alreadySeeded) {
+              universities = [];
+              setSyncStatus("ok", "Đã đồng bộ Firebase (0 trường)");
+            } else {
+              // Chỉ tự nạp dữ liệu mẫu ĐÚNG 1 LẦN DUY NHẤT khi Firestore hoàn toàn mới tinh
+              hasUniversitiesSeeded = true;
+              try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
+              universities = [...INITIAL_UNIVERSITIES];
+              setSyncStatus("ok", "Đã nạp dữ liệu mẫu lần đầu");
+              try {
+                await setDoc(doc(db, "config", "universities_meta"), {
+                  seeded: true,
+                  updatedAt: serverTimestamp()
+                }, { merge: true });
+                for (const u of INITIAL_UNIVERSITIES) {
+                  await setDoc(doc(db, "universities", u.id), u);
+                }
+                setSyncStatus("ok", "Đã đồng bộ Firebase");
+              } catch (e) {
+                console.warn("Auto-seed skipped:", e.message);
               }
-              setSyncStatus("ok", "Đã đồng bộ Firebase");
-            } catch (e) {
-              // Nếu Firestore chưa bật hoặc chỉ đọc, vẫn hiển thị 35 trường mẫu mượt mà
-              console.warn("Auto-seed skipped:", e.message);
             }
           } else {
+            hasUniversitiesSeeded = true;
+            try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
             universities = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
             setSyncStatus("ok", "Đã đồng bộ Firebase");
           }
@@ -3483,8 +3511,10 @@
         },
         (err) => {
           console.warn("Firestore universities error:", err.message);
-          universities = [...INITIAL_UNIVERSITIES];
-          setSyncStatus("error", "Chế độ Ngoại tuyến (Dữ liệu mẫu)");
+          if (!hasUniversitiesSeeded) {
+            universities = [...INITIAL_UNIVERSITIES];
+          }
+          setSyncStatus("error", "Chế độ Ngoại tuyến");
           if (tabInitialized.universities) renderUniversities();
           if (tabInitialized.official) renderOfficialLookup();
         }
@@ -3775,14 +3805,15 @@
 
       const grid = document.getElementById("universities-grid");
       if (filtered.length === 0) {
+        const isEmptyDb = universities.length === 0;
         grid.innerHTML = `
           <div class="lg:col-span-2 bg-white rounded-3xl border border-slate-200 p-10 text-center">
             <i data-lucide="search-x" class="w-10 h-10 text-slate-300 mx-auto mb-3"></i>
-            <p class="font-bold text-slate-700">Không tìm thấy trường đại học phù hợp</p>
-            <p class="text-xs text-slate-500 mt-1">Thử thay đổi từ khóa hoặc đặt lại bộ lọc nhé.</p>
+            <p class="font-bold text-slate-700">${isEmptyDb ? "Danh sách trường đại học đang trống" : "Không tìm thấy trường đại học phù hợp"}</p>
+            <p class="text-xs text-slate-500 mt-1">${isEmptyDb ? "Bạn có thể bấm Thêm trường Đại học mới hoặc Import JSON / CSV để thêm dữ liệu." : "Thử thay đổi từ khóa hoặc đặt lại bộ lọc nhé."}</p>
           </div>
         `;
-        lucide.createIcons();
+        lucide.createIcons({ root: grid });
         return;
       }
 
@@ -3898,10 +3929,17 @@
     };
 
     window.resetUniFilters = function() {
-      document.getElementById("filter-search").value = "";
-      document.getElementById("filter-region").value = "all";
-      document.getElementById("filter-type").value = "all";
-      document.getElementById("filter-group").value = "all";
+      const searchEl = document.getElementById("filter-search");
+      const regionEl = document.getElementById("filter-region");
+      const typeEl = document.getElementById("filter-type");
+      const groupEl = document.getElementById("filter-group");
+      if (searchEl) searchEl.value = "";
+      if (regionEl) {
+        const hasAll = Array.from(regionEl.options).some(o => o.value === "all");
+        regionEl.value = hasAll ? "all" : (regionEl.options[0]?.value || "all");
+      }
+      if (typeEl) typeEl.value = "all";
+      if (groupEl) groupEl.value = "all";
       renderUniversities();
     };
 
@@ -4033,6 +4071,11 @@
           majors: data.majors,
           updatedAt: serverTimestamp()
         });
+        hasUniversitiesSeeded = true;
+        try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
+        try {
+          await setDoc(doc(db, "config", "universities_meta"), { seeded: true, updatedAt: serverTimestamp() }, { merge: true });
+        } catch {}
         document.getElementById("edit-uni-id").value = docId;
         setSyncStatus("ok", "Đã tự động lưu vào Firebase");
         if (!isAuto) {
@@ -4054,12 +4097,25 @@
         confirmText: "Xóa trường",
         onConfirm: async () => {
           try {
+            await ensureFirebase();
+            hasUniversitiesSeeded = true;
+            try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
             setSyncStatus("saving", "Đang xóa...");
+            try {
+              await setDoc(doc(db, "config", "universities_meta"), {
+                seeded: true,
+                updatedAt: serverTimestamp()
+              }, { merge: true });
+            } catch {}
             await deleteDoc(doc(db, "universities", id));
+            universities = universities.filter(u => u.id !== id);
+            renderUniversities();
             setSyncStatus("ok", "Đã tự động lưu vào Firebase");
             showToast("Đã xóa trường thành công.", "success");
           } catch (err) {
-            showToast("Lỗi khi xóa trường.", "error");
+            console.error(err);
+            setSyncStatus("error", "Lỗi xóa Firebase");
+            showToast("Lỗi khi xóa trường: " + (err?.code || err?.message || "Kiểm tra quyền Firestore"), "error");
           }
         }
       });
@@ -4330,6 +4386,11 @@
           });
           count++;
         }
+        hasUniversitiesSeeded = true;
+        try { localStorage.setItem("nhom2_uni_seeded", "1"); } catch {}
+        try {
+          await setDoc(doc(db, "config", "universities_meta"), { seeded: true, updatedAt: serverTimestamp() }, { merge: true });
+        } catch {}
         setSyncStatus("ok", "Đã tự động lưu vào Firebase");
         showToast(`Đã import thành công ${count} trường lên Firebase!`, "success");
         closeImportModal();
