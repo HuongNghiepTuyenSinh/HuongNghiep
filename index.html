@@ -663,6 +663,73 @@
     input[type="range"] {
       accent-color: #2563EB;
     }
+    /* Logo của từng trường Đại học (tự căn vừa khung, không ảnh hưởng PageSpeed) */
+    .uni-logo-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: #FFFFFF;
+      border: 1px solid #DBEAFE;
+      box-shadow: 0 4px 12px -6px rgba(37, 99, 235, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      padding: 5px;
+    }
+    .uni-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .uni-logo-fallback {
+      width: 100%;
+      height: 100%;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      color: #FFFFFF;
+      text-transform: uppercase;
+      line-height: 1;
+    }
+    .uni-logo-mini {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: #FFFFFF;
+      border: 1px solid #DBEAFE;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      padding: 2px;
+      vertical-align: middle;
+    }
+    .uni-logo-mini img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .uni-logo-mini-fallback {
+      width: 100%;
+      height: 100%;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 8px;
+      color: #FFFFFF;
+      text-transform: uppercase;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 antialiased">
@@ -1749,7 +1816,7 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Mã trường *</label>
-            <input id="edit-uni-code" type="text" oninput="triggerAutoSaveUni()" placeholder="VD: QSB"
+            <input id="edit-uni-code" type="text" oninput="updateModalLogoPreview(); triggerAutoSaveUni()" placeholder="VD: QSB"
               class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm uppercase focus:bg-white focus:border-blue-500 focus:outline-none" />
           </div>
         </div>
@@ -1774,8 +1841,29 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Website tuyển sinh chính thức 2026 *</label>
-          <input id="edit-uni-website" type="url" oninput="triggerAutoSaveUni()" placeholder="https://..."
+          <input id="edit-uni-website" type="url" oninput="updateModalLogoPreview(); triggerAutoSaveUni()" placeholder="https://..."
             class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:border-blue-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Logo trường (tự lấy theo website, dán link hoặc tải ảnh lên)</label>
+          <div class="flex items-center gap-3">
+            <div id="edit-uni-logo-preview" class="uni-logo-box"></div>
+            <div class="flex-1 min-w-0 space-y-2">
+              <input id="edit-uni-logo" type="text" oninput="updateModalLogoPreview(); triggerAutoSaveUni()" placeholder="Để trống = tự lấy logo trường, hoặc dán URL / logos/qsb.png..."
+                class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm focus:bg-white focus:border-blue-500 focus:outline-none" />
+              <div class="flex flex-wrap items-center gap-2">
+                <label for="edit-uni-logo-file" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold cursor-pointer transition">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  Tải ảnh từ máy
+                  <input id="edit-uni-logo-file" type="file" accept="image/*" onchange="handleLogoFileUpload(event)" class="hidden" />
+                </label>
+                <button type="button" onclick="clearModalUniLogo()" class="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition">
+                  Dùng logo tự động
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -3430,6 +3518,182 @@
         .replace(/'/g, "&#39;");
     }
 
+    const UNI_LOGO_GRADIENTS = [
+      "linear-gradient(135deg, #2563EB, #38BDF8)",
+      "linear-gradient(135deg, #0284C7, #0EA5E9)",
+      "linear-gradient(135deg, #4F46E5, #6366F1)",
+      "linear-gradient(135deg, #059669, #10B981)",
+      "linear-gradient(135deg, #0D9488, #2DD4BF)",
+      "linear-gradient(135deg, #1D4ED8, #60A5FA)"
+    ];
+
+    function getUniLogoGradient(code) {
+      const s = String(code || "DH");
+      let hash = 0;
+      for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) % 997;
+      return UNI_LOGO_GRADIENTS[hash % UNI_LOGO_GRADIENTS.length];
+    }
+
+    function extractUniDomains(website) {
+      if (!website) return [];
+      try {
+        const raw = String(website).trim();
+        const url = new URL(raw.startsWith("http") ? raw : "https://" + raw);
+        const host = url.hostname.toLowerCase();
+        const stripped = host.replace(/^(www|tuyensinh|ts|admission|admissions|cs2|daihoc)\./, "");
+        const list = [];
+        // Ưu tiên tên miền gốc của trường (VD: hcmut.edu.vn) trước tên miền phụ (tuyensinh.hcmut.edu.vn)
+        if (stripped && stripped.includes(".")) list.push(stripped);
+        if (host && host !== stripped) list.push(host);
+        return list;
+      } catch {
+        return [];
+      }
+    }
+
+    function getUniversityLogoCandidates(u) {
+      const candidates = [];
+      const customLogo = typeof u.logo === "string" ? u.logo.trim() : "";
+      if (customLogo) {
+        candidates.push({ url: customLogo, isCustom: true });
+      }
+      const domains = extractUniDomains(u.website);
+      for (const d of domains) {
+        candidates.push({
+          url: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128`,
+          isCustom: false
+        });
+      }
+      if (domains[0]) {
+        candidates.push({
+          url: `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domains[0])}.ico`,
+          isCustom: false
+        });
+      }
+      return candidates;
+    }
+
+    function buildUniFallbackHtml(code, mini = false) {
+      const safeCode = escapeHtml(String(code || "ĐH").slice(0, 4));
+      const bg = getUniLogoGradient(code);
+      const cls = mini ? "uni-logo-mini-fallback" : "uni-logo-fallback";
+      return `<span class="${cls}" style="background:${bg}">${safeCode}</span>`;
+    }
+
+    window.handleUniLogoNext = function(imgEl) {
+      if (!imgEl || !imgEl.parentElement) return;
+      let list = [];
+      try { list = JSON.parse(imgEl.dataset.fallbacks || "[]"); } catch {}
+      const idx = Number(imgEl.dataset.idx || "0") + 1;
+      if (idx < list.length) {
+        imgEl.dataset.idx = String(idx);
+        imgEl.dataset.custom = list[idx].isCustom ? "1" : "0";
+        imgEl.src = list[idx].url;
+      } else {
+        const mini = imgEl.dataset.mini === "1";
+        imgEl.parentElement.innerHTML = buildUniFallbackHtml(imgEl.dataset.code || "ĐH", mini);
+      }
+    };
+
+    window.handleUniLogoLoad = function(imgEl) {
+      if (!imgEl) return;
+      // Nếu Google Favicon trả về icon quả địa cầu mặc định 16x16, thử nguồn tiếp theo hoặc hiện huy hiệu mã trường
+      if (imgEl.dataset.custom !== "1" && imgEl.naturalWidth <= 16 && imgEl.naturalHeight <= 16) {
+        window.handleUniLogoNext(imgEl);
+      }
+    };
+
+    function renderUniLogoHtml(u, mini = false) {
+      const candidates = getUniversityLogoCandidates(u);
+      const wrapCls = mini ? "uni-logo-mini" : "uni-logo-box";
+      const code = String(u.code || "ĐH");
+      const alt = escapeHtml(`Logo ${u.name || code}`);
+      if (candidates.length === 0) {
+        return `<div class="${wrapCls}" aria-hidden="true">${buildUniFallbackHtml(code, mini)}</div>`;
+      }
+      const first = candidates[0];
+      const encodedList = escapeHtml(JSON.stringify(candidates));
+      return `
+        <div class="${wrapCls}">
+          <img
+            src="${escapeHtml(first.url)}"
+            alt="${alt}"
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+            data-idx="0"
+            data-custom="${first.isCustom ? '1' : '0'}"
+            data-mini="${mini ? '1' : '0'}"
+            data-code="${escapeHtml(code)}"
+            data-fallbacks="${encodedList}"
+            onload="handleUniLogoLoad(this)"
+            onerror="handleUniLogoNext(this)"
+          />
+        </div>
+      `;
+    }
+
+    window.updateModalLogoPreview = function() {
+      const box = document.getElementById("edit-uni-logo-preview");
+      if (!box) return;
+      const logo = document.getElementById("edit-uni-logo")?.value?.trim() || "";
+      const website = document.getElementById("edit-uni-website")?.value?.trim() || "";
+      const code = document.getElementById("edit-uni-code")?.value?.trim().toUpperCase() || "ĐH";
+      const name = document.getElementById("edit-uni-name")?.value?.trim() || code;
+      const tmp = document.createElement("div");
+      tmp.innerHTML = renderUniLogoHtml({ logo, website, code, name }, false);
+      const inner = tmp.firstElementChild;
+      box.innerHTML = inner ? inner.innerHTML : buildUniFallbackHtml(code, false);
+    };
+
+    window.clearModalUniLogo = function() {
+      const inp = document.getElementById("edit-uni-logo");
+      const fileInp = document.getElementById("edit-uni-logo-file");
+      if (inp) inp.value = "";
+      if (fileInp) fileInp.value = "";
+      updateModalLogoPreview();
+      triggerAutoSaveUni();
+    };
+
+    window.handleLogoFileUpload = function(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        showToast("Vui lòng chọn file hình ảnh (PNG, JPG, WebP, SVG)!", "error");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 128;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let dataUrl = "";
+          try {
+            dataUrl = canvas.toDataURL("image/webp", 0.88);
+            if (!dataUrl.startsWith("data:image/webp")) dataUrl = canvas.toDataURL("image/png");
+          } catch {
+            dataUrl = canvas.toDataURL("image/png");
+          }
+          document.getElementById("edit-uni-logo").value = dataUrl;
+          updateModalLogoPreview();
+          triggerAutoSaveUni();
+          showToast("Đã nén & gắn logo thành công! Nhớ bấm Lưu vào Firebase.", "success");
+        };
+        img.onerror = () => showToast("Không đọc được file ảnh này!", "error");
+        img.src = String(e.target.result || "");
+      };
+      reader.readAsDataURL(file);
+    };
+
     function getUniversityStrengths(u) {
       if (typeof u.strengths === "string") return u.strengths;
       const fallback = INITIAL_UNIVERSITIES.find(
@@ -3538,13 +3802,16 @@
           <article class="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-md transition p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div class="space-y-3.5">
               <div class="flex items-start justify-between gap-3">
-                <div>
-                  <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-                    <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold">${u.code}</span>
-                    <span class="px-2.5 py-0.5 rounded-full ${u.type === 'Công lập' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'} border text-[11px] font-semibold">${u.type}</span>
-                    <span class="text-[11px] text-slate-500 font-medium">• ${u.region}</span>
+                <div class="flex items-start gap-3 min-w-0">
+                  ${renderUniLogoHtml(u, false)}
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+                      <span class="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold">${u.code}</span>
+                      <span class="px-2.5 py-0.5 rounded-full ${u.type === 'Công lập' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'} border text-[11px] font-semibold">${u.type}</span>
+                      <span class="text-[11px] text-slate-500 font-medium">• ${u.region}</span>
+                    </div>
+                    <h3 class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">${u.name}</h3>
                   </div>
-                  <h3 class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">${u.name}</h3>
                 </div>
 
                 ${isAdmin ? `
@@ -3657,6 +3924,7 @@
         document.getElementById("edit-uni-region").value = u.region || "TP. Hồ Chí Minh & Phía Nam";
         document.getElementById("edit-uni-type").value = u.type || "Công lập";
         document.getElementById("edit-uni-website").value = u.website || "";
+        document.getElementById("edit-uni-logo").value = u.logo || "";
         document.getElementById("edit-uni-methods").value = (u.methods || []).join(", ");
         document.getElementById("edit-uni-strengths").value = getUniversityStrengths(u);
         (u.majors || []).forEach(m => addMajorRow(m));
@@ -3669,11 +3937,15 @@
         document.getElementById("edit-uni-region").value = "TP. Hồ Chí Minh & Phía Nam";
         document.getElementById("edit-uni-type").value = "Công lập";
         document.getElementById("edit-uni-website").value = "https://";
+        document.getElementById("edit-uni-logo").value = "";
         document.getElementById("edit-uni-methods").value = "Xét điểm thi THPT, Xét ĐGNL, Xét học bạ";
         document.getElementById("edit-uni-strengths").value = "";
         addMajorRow();
       }
 
+      const logoFileInp = document.getElementById("edit-uni-logo-file");
+      if (logoFileInp) logoFileInp.value = "";
+      updateModalLogoPreview();
       modal.classList.remove("hidden");
       lucide.createIcons();
     };
@@ -3710,6 +3982,7 @@
       const region = document.getElementById("edit-uni-region").value;
       const type = document.getElementById("edit-uni-type").value;
       const website = document.getElementById("edit-uni-website").value.trim();
+      const logo = document.getElementById("edit-uni-logo").value.trim();
       const methods = document.getElementById("edit-uni-methods").value
         .split(",").map(s => s.trim()).filter(Boolean);
       const strengths = document.getElementById("edit-uni-strengths").value.trim();
@@ -3721,7 +3994,7 @@
         score2026: r.querySelector(".m-score").value.trim()
       })).filter(m => m.name);
 
-      return { id, name, code, region, type, website, methods, strengths, majors };
+      return { id, name, code, region, type, website, logo, methods, strengths, majors };
     }
 
     // Tự động lưu lên Firebase (debounce 800ms khi đang chỉnh sửa trường có sẵn)
@@ -3753,6 +4026,7 @@
           region: data.region,
           type: data.type,
           website: data.website,
+          logo: data.logo,
           methods: data.methods,
           strengths: data.strengths,
           majors: data.majors,
@@ -3926,6 +4200,7 @@
             region: String(u.region || "TP. Hồ Chí Minh & Phía Nam").trim(),
             type: String(u.type || "Công lập").trim(),
             website: String(u.website || "").trim(),
+            logo: String(u.logo || u.logo_url || "").trim(),
             strengths: String(u.strengths || u.the_manh || "").trim(),
             methods,
             majors
@@ -3964,6 +4239,7 @@
             region: getVal(r, ["region", "khu_vuc", "khu vực"]) || "TP. Hồ Chí Minh & Phía Nam",
             type: getVal(r, ["type", "loai_hinh", "loại hình"]) || "Công lập",
             website: getVal(r, ["website", "url", "link"]),
+            logo: getVal(r, ["logo", "logo_url", "anh_logo"]),
             strengths: getVal(r, ["strengths", "the_manh", "thế mạnh"]),
             methods: methodsStr ? methodsStr.split(/[;|]/).map(s => s.trim()).filter(Boolean) : [],
             majors: []
@@ -4045,6 +4321,7 @@
             region: u.region,
             type: u.type,
             website: u.website,
+            logo: u.logo || "",
             strengths: u.strengths || "",
             methods: u.methods,
             majors: u.majors,
@@ -6775,7 +7052,12 @@
       tbody.innerHTML = list.map(u => `
         <tr class="border-t border-slate-200/70 hover:bg-white transition">
           <td class="py-2.5 px-3 font-extrabold text-blue-600 whitespace-nowrap">${u.code}</td>
-          <td class="py-2.5 px-2 text-slate-800 font-medium">${u.name}</td>
+          <td class="py-2.5 px-2 text-slate-800 font-medium">
+            <div class="flex items-center gap-2">
+              ${renderUniLogoHtml(u, true)}
+              <span>${u.name}</span>
+            </div>
+          </td>
           <td class="py-2.5 px-3 text-right whitespace-nowrap">
             <a href="${u.website || '#'}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-blue-600 hover:underline font-semibold">
               Mở link
